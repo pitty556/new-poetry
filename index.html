@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dynamic Countdown Ring Animation</title>
+    <style>
+        /* --- 基礎レイアウト --- */
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #ffffff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        }
+
+        #container {
+            position: relative;
+            width: 0;
+            height: 0;
+        }
+
+        /* --- 要素の共通スタイル --- */
+        .number {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            /* 基準点を要素の中央に設定 */
+            transform-origin: center center;
+            /* JSから渡されるカスタム変数(座標、時間、イージング)をアニメーションに適用 */
+            animation-fill-mode: forwards;
+            opacity: 0; 
+        }
+
+        /* --- アニメーション定義 --- */
+        /* 出現時: 中央(0,0)から、計算された座標(--tx, --ty)へ移動しながら拡大 */
+        .number.in {
+            animation-name: flyIn;
+            animation-duration: var(--duration-in);
+            animation-timing-function: var(--ease-in);
+        }
+
+        /* 消滅時: 現在の座標に留まりながら縮小・フェードアウト */
+        .number.out {
+            animation-name: shrinkOut;
+            animation-duration: var(--duration-out);
+            animation-timing-function: var(--ease-out);
+        }
+
+        @keyframes flyIn {
+            0% { 
+                transform: translate(-50%, -50%) scale(0); 
+                opacity: 0; 
+            }
+            100% { 
+                /* calcを用いて、要素自身の幅/高さを相殺(-50%)しつつ目標座標へ移動 */
+                transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1); 
+                opacity: 1; 
+            }
+        }
+
+        @keyframes shrinkOut {
+            0% { 
+                transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1); 
+                opacity: 1; 
+            }
+            100% { 
+                transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(0); 
+                opacity: 0; 
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="container"></div>
+
+    <script>
+        /**
+         * --- アニメーション及び構造の詳細設定 ---
+         * すべての構成要素を数値化し、微細な調整を可能にしています。
+         */
+        const CONFIG = {
+            // 進行設定
+            startNumber: 9,          
+            endNumber: 0,            
+            intervalMs: 1000,        // 次のフェーズへ移行するまでの時間 (ミリ秒)
+
+            // 空間・幾何学設定 (外側にいくほどどう変化するか)
+            radiusStart: 50,         // 内側の最初の円の半径 (px)
+            radiusStep: 40,          // ステップごとの半径の拡大率 (px)
+            itemsStart: 2,           // 最初のステップの要素数
+            itemsStep: 4,            // ステップごとの要素の増加数
+            angleOffsetDegree: -90,  // 開始角度 (-90度 = 真上)
+
+            // 時間・物理演算設定 (バウンスと消滅のコントロール)
+            // easingIn: 終点を少し通り越して戻る「弾性」のベジェ曲線
+            easeIn: 'cubic-bezier(0.34, 1.56, 0.64, 1)', 
+            durationInMs: 600,       // 出現にかかる時間 (ミリ秒)
+            
+            // easingOut: 消滅時の加速カーブ (自然にスッと消える)
+            easeOut: 'cubic-bezier(0.55, 0.085, 0.68, 0.53)',
+            durationOutMs: 300,      // 消滅にかかる時間 (ミリ秒)
+
+            // 視覚設計
+            fontSize: 20,            
+            fontWeight: 500,         
+            color: "#111111",        
+        };
+
+        const container = document.getElementById('container');
+        let currentNumber = CONFIG.startNumber;
+        let stepCount = 0;
+        
+        // 現在画面上に存在しているDOM要素を保持する配列
+        let activeElements = [];
+
+        /**
+         * 新しいリングの生成と、古いリングの破棄を管理する関数
+         */
+        function triggerNextStep() {
+            if (currentNumber < CONFIG.endNumber) return;
+
+            // 1. 古い要素群を消滅(Out)させる処理
+            const oldElements = [...activeElements];
+            activeElements = []; // 参照をクリア
+            
+            oldElements.forEach(el => {
+                // クラスを切り替えて消滅アニメーションを発火
+                el.classList.remove('in');
+                el.classList.add('out');
+                // アニメーション完了後にDOMツリーから完全に削除 (メモリ解放)
+                setTimeout(() => el.remove(), CONFIG.durationOutMs);
+            });
+
+            // 2. 新しい要素群のためのパラメータ計算
+            const currentRadius = CONFIG.radiusStart + (stepCount * CONFIG.radiusStep);
+            const currentItemsCount = CONFIG.itemsStart + (stepCount * CONFIG.itemsStep);
+            const angleOffsetRad = CONFIG.angleOffsetDegree * (Math.PI / 180);
+
+            // 3. 新しい要素群の生成(In)と配置
+            for (let i = 0; i < currentItemsCount; i++) {
+                const angle = angleOffsetRad + (i * (Math.PI * 2) / currentItemsCount);
+                
+                // 極座標から直交座標へ変換し、小数点以下を丸める
+                const x = (Math.cos(angle) * currentRadius).toFixed(2);
+                const y = (Math.sin(angle) * currentRadius).toFixed(2);
+
+                const el = document.createElement('div');
+                el.classList.add('number', 'in');
+                el.textContent = currentNumber;
+
+                // CSS変数経由で個別の座標と、全体設定のアニメーションパラメータを渡す
+                el.style.setProperty('--tx', `${x}px`);
+                el.style.setProperty('--ty', `${y}px`);
+                el.style.setProperty('--duration-in', `${CONFIG.durationInMs}ms`);
+                el.style.setProperty('--duration-out', `${CONFIG.durationOutMs}ms`);
+                el.style.setProperty('--ease-in', CONFIG.easeIn);
+                el.style.setProperty('--ease-out', CONFIG.easeOut);
+
+                // 静的なスタイル適用
+                el.style.fontSize = `${CONFIG.fontSize}px`;
+                el.style.fontWeight = `${CONFIG.fontWeight}`;
+                el.style.color = CONFIG.color;
+
+                container.appendChild(el);
+                activeElements.push(el);
+            }
+
+            // 4. 状態の更新と再帰呼び出し
+            currentNumber--;
+            stepCount++;
+
+            if (currentNumber >= CONFIG.endNumber) {
+                setTimeout(triggerNextStep, CONFIG.intervalMs);
+            }
+        }
+
+        // 描画開始 (画面読み込みから0.5秒後に開始)
+        setTimeout(triggerNextStep, 500);
+
+    </script>
+</body>
+</html>
